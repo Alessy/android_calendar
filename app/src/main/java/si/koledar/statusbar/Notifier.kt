@@ -116,12 +116,16 @@ object Notifier {
             setTextViewText(R.id.line2, d)
             setViewVisibility(R.id.line2, if (d.isEmpty()) View.GONE else View.VISIBLE)
         }
+        val agenda = Settings.style(c) == Settings.STYLE_AGENDA
         val big = RemoteViews(c.packageName, R.layout.notif_list)
-        events.forEach { big.addView(R.id.list, row(it)) }
+        events.forEachIndexed { i, e ->
+            big.addView(R.id.list, if (agenda) agendaRow(c, e, detailed, i == 0 || !sameDay(events[i - 1].begin, e.begin)) else row(e))
+        }
+        fun anyRow(e: Event) = if (agenda) agendaRow(c, e, detailed) else row(e)
         return Notification.Builder(c, CHANNEL)
             .setSmallIcon(textIcon(iconLabel))
             .setStyle(Notification.DecoratedCustomViewStyle())
-            .setCustomContentView(row(first))
+            .setCustomContentView(anyRow(first))
             .setCustomBigContentView(big)
             .setCategory(Notification.CATEGORY_NAVIGATION)
             .setOngoing(true)
@@ -134,6 +138,30 @@ object Notifier {
     }
 
     const val NOTIFICATION_ID = ID
+
+    /** Slog "Agenda": majhen naslov z datumom in črto, pod njim velik naslov, čas desno. */
+    fun agendaRow(c: Context, e: Event, detailed: Boolean, showHeader: Boolean = true) =
+        RemoteViews(c.packageName, R.layout.notif_agenda_event).apply {
+            val day = java.text.SimpleDateFormat("EEEE, d. MMMM", java.util.Locale.getDefault()).format(Date(e.begin))
+            val rel = when {
+                isToday(e.begin) -> "Danes · "
+                isToday(e.begin - 24L * 3600_000) -> "Jutri · "
+                else -> ""
+            }
+            setViewVisibility(R.id.header_row, if (showHeader) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.header, (rel + day).uppercase(java.util.Locale.getDefault()))
+            val title = android.text.SpannableString(e.title)
+            if (isToday(e.begin)) title.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, title.length, 0)
+            setTextViewText(R.id.title, title)
+            setInt(R.id.bar, "setBackgroundColor", e.color)
+            setInt(R.id.divider, "setBackgroundColor", 0x40808080)
+            val tf = DateFormat.getTimeInstance(DateFormat.SHORT)
+            setTextViewText(R.id.time, if (e.allDay) "" else tf.format(Date(e.begin)))
+            setViewVisibility(R.id.time, if (e.allDay) View.GONE else View.VISIBLE)
+            val place = if (detailed) detailLine(e) else ""
+            setTextViewText(R.id.place, place)
+            setViewVisibility(R.id.place, if (place.isEmpty()) View.GONE else View.VISIBLE)
+        }
 
     private fun dateText(t: Long) = java.text.SimpleDateFormat("dd.MM.yy", java.util.Locale.getDefault()).format(Date(t))
 
@@ -165,6 +193,13 @@ object Notifier {
             if (detailed) detailLine(e).takeIf { it.isNotEmpty() }?.let { sb.append("\n   ").append(it) }
         }
         return sb
+    }
+
+    fun sameDay(a: Long, b: Long): Boolean {
+        val x = java.util.Calendar.getInstance().apply { timeInMillis = a }
+        val y = java.util.Calendar.getInstance().apply { timeInMillis = b }
+        return x.get(java.util.Calendar.YEAR) == y.get(java.util.Calendar.YEAR) &&
+            x.get(java.util.Calendar.DAY_OF_YEAR) == y.get(java.util.Calendar.DAY_OF_YEAR)
     }
 
     fun isToday(t: Long): Boolean {

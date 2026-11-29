@@ -17,6 +17,7 @@ import android.widget.*
 class MainActivity : Activity() {
     private lateinit var col: LinearLayout
     private lateinit var preview: TextView
+    private lateinit var agendaPreview: LinearLayout
     private lateinit var permCard: LinearLayout
     private lateinit var calList: LinearLayout
 
@@ -121,6 +122,24 @@ class MainActivity : Activity() {
             background = bg(Color.parseColor("#F1F3F4"), 12); setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         pv.addView(preview)
+        agendaPreview = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg(Color.parseColor("#F1F3F4"), 12); setPadding(0, dp(4), dp(12), dp(4))
+        }
+        pv.addView(agendaPreview)
+
+        // slog obvestila
+        val sc = card("Slog obvestila", "Kako naj izgleda seznam dogodkov.")
+        val sg = RadioGroup(this)
+        Settings.STYLES.forEachIndexed { i, name ->
+            sg.addView(RadioButton(this).apply {
+                id = 200 + i; text = name + "\n" + Settings.STYLE_HINTS[i]; textSize = 15f
+                setPadding(dp(4), dp(6), 0, dp(6))
+            })
+        }
+        sg.check(200 + Settings.style(this))
+        sg.setOnCheckedChangeListener { _, id -> Settings.setStyle(this, id - 200); update() }
+        sc.addView(sg)
 
         // število dogodkov
         val cc = card("Število dogodkov", "Koliko dogodkov naj prikaže obvestilo.")
@@ -230,11 +249,30 @@ class MainActivity : Activity() {
 
     private fun update() {
         Notifier.refresh(this)
-        preview.text = if (!Notifier.hasCalendar(this)) "Za predogled je potrebno dovoljenje za koledar."
+        agendaPreview.removeAllViews()
+        var msg: String? = null
+        var ev = emptyList<Event>()
+        if (!Notifier.hasCalendar(this)) msg = "Za predogled je potrebno dovoljenje za koledar."
         else {
-            val ev = try { Notifier.query(this) } catch (e: Exception) { emptyList() }
-            if (ev.isEmpty()) "Ni prihajajočih dogodkov v naslednjih ${Settings.windowDays(this)} dneh."
-            else Notifier.body(ev, Settings.detailed(this))
+            ev = try { Notifier.query(this) } catch (e: Exception) { emptyList() }
+            if (ev.isEmpty()) msg = "Ni prihajajočih dogodkov v naslednjih ${Settings.windowDays(this)} dneh."
         }
+        var agenda = msg == null && Settings.style(this) == Settings.STYLE_AGENDA
+        if (agenda) {
+            val detailed = Settings.detailed(this)
+            try {
+                ev.forEachIndexed { i, e -> agendaPreview.addView(Notifier.agendaRow(this, e, detailed, i == 0 || !Notifier.sameDay(ev[i - 1].begin, e.begin)).apply(this, agendaPreview)) }
+            } catch (e: Exception) {
+                android.util.Log.e("Koledar", "Predogled agende ni uspel", e)
+                agendaPreview.removeAllViews()
+                agenda = false
+                msg = "Predogled agende ni na voljo: ${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}"
+            }
+        }
+        if (!agenda) {
+            preview.text = msg ?: Notifier.body(ev, Settings.detailed(this))
+        }
+        agendaPreview.visibility = if (agenda) View.VISIBLE else View.GONE
+        preview.visibility = if (agenda) View.GONE else View.VISIBLE
     }
 }

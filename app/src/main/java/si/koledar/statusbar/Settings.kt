@@ -22,6 +22,13 @@ object Settings {
     fun iconStyle(c: Context) = p(c).getInt("icon", ICON_TIME).coerceIn(0, ICON_STYLES.size - 1)
     fun setIconStyle(c: Context, v: Int) = p(c).edit().putInt("icon", v).apply()
 
+    val STYLES = listOf("Klasičen", "Agenda")
+    val STYLE_HINTS = listOf("Ena vrstica na dogodek: datum, čas in naslov", "Datum kot naslov skupine, velik naslov in čas desno")
+    const val STYLE_CLASSIC = 0
+    const val STYLE_AGENDA = 1
+    fun style(c: Context) = p(c).getInt("style", STYLE_CLASSIC).coerceIn(0, STYLES.size - 1)
+    fun setStyle(c: Context, v: Int) = p(c).edit().putInt("style", v).apply()
+
     /** true = čas, naslov in lokacija; false = samo naslovi. */
     fun detailed(c: Context) = p(c).getBoolean("detailed", true)
     fun setDetailed(c: Context, v: Boolean) = p(c).edit().putBoolean("detailed", v).apply()
