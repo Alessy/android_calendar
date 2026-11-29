@@ -162,56 +162,108 @@ class MainActivity : Activity() {
 
         // časovno okno
         val wc = card("Časovno okno", "Za koliko dni vnaprej iskati dogodke.")
-        val chips = ArrayList<TextView>()
-        fun paintChips() {
-            val sel = Settings.WINDOW_DAYS.indexOf(Settings.windowDays(this)).coerceAtLeast(0)
-            chips.forEachIndexed { i, t ->
-                t.background = if (i == sel) bg(accent, 20) else bg(Color.WHITE, 20, Color.parseColor("#BDC1C6"))
-                t.setTextColor(if (i == sel) Color.WHITE else Color.parseColor("#3C4043"))
+        val dayLabel = TextView(this).apply { textSize = 15f; setTextColor(accent); setTypeface(null, Typeface.BOLD); gravity = Gravity.END }
+        fun setDays(n: Int) { dayLabel.text = if (n == 1) "1 dan" else "$n dni" }
+        val dseek = SeekBar(this).apply { max = 29; progress = Settings.windowDays(this@MainActivity) - 1 }
+        setDays(dseek.progress + 1)
+        dseek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) = setDays(p + 1)
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {
+                Settings.setWindowDays(this@MainActivity, dseek.progress + 1); update()
             }
-        }
-        val row = LinearLayout(this)
-        Settings.WINDOW_DAYS.forEachIndexed { i, d ->
-            val t = TextView(this).apply {
-                text = if (d == 1) "1 dan" else "$d dni"; textSize = 13f; gravity = Gravity.CENTER
-                setPadding(0, dp(9), 0, dp(9))
-                setOnClickListener { Settings.setWindowDays(this@MainActivity, d); paintChips(); update() }
-            }
-            chips.add(t)
-            row.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(6) })
-        }
-        paintChips()
-        wc.addView(row)
+        })
+        wc.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(dseek, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(dayLabel, LinearLayout.LayoutParams(dp(64), -2))
+        })
 
         // koledarji
         val cal = card("Koledarji", "Izberi, kateri koledarji so prikazani, in tapni barvni krog za spremembo barve.")
         calList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         cal.addView(calList)
 
+        // označevalec
+        val mc = card("Oznaka koledarja", "Kako se pokaže barva koledarja pred dogodkom.")
+        val mg = RadioGroup(this)
+        listOf("Barvna pika", "Barvna črta").forEachIndexed { i, name ->
+            mg.addView(RadioButton(this).apply { id = 300 + i; text = name; textSize = 15f; setPadding(dp(4), dp(6), 0, dp(6)) })
+        }
+        mg.check(300 + Settings.marker(this))
+        mg.setOnCheckedChangeListener { _, id -> Settings.setMarker(this, id - 300); update() }
+        mc.addView(mg)
+
         // podrobnosti
-        val dc = card("Podrobnosti")
+        val dc = card("Podrobnosti", "Dodatne vrstice pod naslovom dogodka.")
         dc.addView(Switch(this).apply {
-            text = "Lokacija v drugi vrstici"; textSize = 15f
-            isChecked = Settings.detailed(this@MainActivity)
-            setOnCheckedChangeListener { _, v -> Settings.setDetailed(this@MainActivity, v); update() }
+            text = "Opis v drugi vrstici"; textSize = 15f
+            isChecked = Settings.showDesc(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Settings.setShowDesc(this@MainActivity, v); update() }
+        })
+        dc.addView(Switch(this).apply {
+            text = "Lokacija v tretji vrstici"; textSize = 15f; setPadding(0, dp(8), 0, 0)
+            isChecked = Settings.showPlace(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Settings.setShowPlace(this@MainActivity, v); update() }
         })
         dc.addView(TextView(this).apply {
-            text = "Čas dogodka je vedno v oklepaju v prvi vrstici. Današnji dogodki so odebeljeni."
+            text = "Čas dogodka je v klasičnem slogu v oklepaju, v Agendi desno. Današnji dogodki so vedno odebeljeni."
             textSize = 13f; setTextColor(Color.parseColor("#5F6368")); setPadding(0, dp(6), 0, 0)
         })
 
-        // ikona
-        val ic = card("Ikona v statusni vrstici", "Kaj naj piše v majhni ikoni zgoraj.")
-        val group = RadioGroup(this)
-        Settings.ICON_STYLES.forEachIndexed { i, name ->
-            group.addView(RadioButton(this).apply {
-                id = 100 + i; text = name + "\n" + Settings.ICON_HINTS[i]; textSize = 15f
-                setPadding(dp(4), dp(6), 0, dp(6))
-            })
+        // pisava po elementih
+        val fc = card("Pisava", "Za vsak element izberi vrsto pisave, velikost in poudarek. Velikost »Privzeta« obdrži vgrajeno velikost sloga.")
+        val fontBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun buildFonts() {
+            fontBox.removeAllViews()
+            Settings.FONT_ELEMENTS.forEachIndexed { el, name ->
+                var f = Settings.font(this, el)
+                fun save(n: Settings.Font) { f = n; Settings.setFont(this, el, n); update() }
+                fontBox.addView(TextView(this).apply {
+                    text = name; textSize = 14f; setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#202124")); setPadding(0, dp(14), 0, dp(2))
+                })
+                fontBox.addView(Spinner(this).apply {
+                    adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Settings.FAMILY_NAMES)
+                    setSelection(f.family)
+                    onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { if (pos != f.family) save(f.copy(family = pos)) }
+                        override fun onNothingSelected(p: AdapterView<*>?) {}
+                    }
+                })
+                val sizeLabel = TextView(this).apply { textSize = 14f; setTextColor(accent); gravity = Gravity.END }
+                fun setSize(n: Int) { sizeLabel.text = if (n == 0) "Privzeta" else "$n sp" }
+                // 0 = privzeta, sicer 7 + napredek (8..24 sp)
+                val sb = SeekBar(this).apply { max = 17; progress = if (f.size == 0) 0 else (f.size - 7).coerceIn(1, 17) }
+                setSize(f.size)
+                sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) = setSize(if (p == 0) 0 else p + 7)
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) { save(f.copy(size = if (sb.progress == 0) 0 else sb.progress + 7)) }
+                })
+                fontBox.addView(LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(sb, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(sizeLabel, LinearLayout.LayoutParams(dp(72), -2))
+                })
+                fontBox.addView(LinearLayout(this).apply {
+                    addView(CheckBox(this@MainActivity).apply {
+                        text = "Odebeljeno"; isChecked = f.bold
+                        setOnCheckedChangeListener { _, v -> save(f.copy(bold = v)) }
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(CheckBox(this@MainActivity).apply {
+                        text = "Ležeče"; isChecked = f.italic
+                        setOnCheckedChangeListener { _, v -> save(f.copy(italic = v)) }
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                })
+            }
         }
-        group.check(100 + Settings.iconStyle(this))
-        group.setOnCheckedChangeListener { _, id -> Settings.setIconStyle(this, id - 100); update() }
-        ic.addView(group)
+        buildFonts()
+        fc.addView(fontBox)
+        fc.addView(Button(this).apply {
+            text = "Ponastavi pisavo"
+            setOnClickListener { Settings.resetFonts(this@MainActivity); buildFonts(); update() }
+        })
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#F8F9FA")); addView(col)
@@ -259,9 +311,8 @@ class MainActivity : Activity() {
         }
         var agenda = msg == null && Settings.style(this) == Settings.STYLE_AGENDA
         if (agenda) {
-            val detailed = Settings.detailed(this)
             try {
-                ev.forEachIndexed { i, e -> agendaPreview.addView(Notifier.agendaRow(this, e, detailed, i == 0 || !Notifier.sameDay(ev[i - 1].begin, e.begin)).apply(this, agendaPreview)) }
+                ev.forEachIndexed { i, e -> agendaPreview.addView(Notifier.agendaRow(this, e, i == 0 || !Notifier.sameDay(ev[i - 1].begin, e.begin)).apply(this, agendaPreview)) }
             } catch (e: Exception) {
                 android.util.Log.e("Koledar", "Predogled agende ni uspel", e)
                 agendaPreview.removeAllViews()
@@ -270,7 +321,7 @@ class MainActivity : Activity() {
             }
         }
         if (!agenda) {
-            preview.text = msg ?: Notifier.body(ev, Settings.detailed(this))
+            preview.text = msg ?: Notifier.body(this, ev)
         }
         agendaPreview.visibility = if (agenda) View.VISIBLE else View.GONE
         preview.visibility = if (agenda) View.GONE else View.VISIBLE

@@ -13,7 +13,7 @@ import android.widget.RemoteViews
 import java.text.DateFormat
 import java.util.Date
 
-data class Event(val title: String, val begin: Long, val end: Long, val allDay: Boolean, val place: String?, val calId: Long = 0, val color: Int = Color.GRAY)
+data class Event(val title: String, val begin: Long, val end: Long, val allDay: Boolean, val place: String?, val desc: String?, val calId: Long = 0, val color: Int = Color.GRAY)
 
 object Notifier {
     private const val CHANNEL = "next_events_v2"
@@ -39,7 +39,7 @@ object Notifier {
                 CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN,
                 CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY,
                 CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.CALENDAR_ID,
-                CalendarContract.Instances.CALENDAR_COLOR
+                CalendarContract.Instances.CALENDAR_COLOR, CalendarContract.Instances.DESCRIPTION
             ),
             null, null, "${CalendarContract.Instances.BEGIN} ASC"
         )?.use { cur ->
@@ -48,7 +48,7 @@ object Notifier {
                 if (id.toString() in hidden) continue
                 val e = Event(
                     cur.getString(0) ?: "(brez naslova)", cur.getLong(1), cur.getLong(2),
-                    cur.getInt(3) == 1, cur.getString(4), id, Settings.calColor(c, id, cur.getInt(6))
+                    cur.getInt(3) == 1, cur.getString(4), cur.getString(7), id, Settings.calColor(c, id, cur.getInt(6))
                 )
                 if (e.end > now) out.add(e)
             }
@@ -92,16 +92,8 @@ object Notifier {
                 setSound(null, null); enableVibration(false); enableLights(false); setShowBadge(false)
             }
         )
-        val now = System.currentTimeMillis()
-        val tf = DateFormat.getTimeInstance(DateFormat.SHORT)
         val first = events[0]
-        val iconLabel = when (Settings.iconStyle(c)) {
-            Settings.ICON_COUNT -> events.size.toString()
-            Settings.ICON_DATE -> java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH).toString()
-            else -> if (first.allDay) "•" else if (first.begin <= now) "Zdaj"
-                else if (isToday(first.begin)) tf.format(Date(first.begin)) else "+"
-        }
-        val detailed = Settings.detailed(c)
+        val iconLabel = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH).toString()
         val open = PendingIntent.getActivity(
             c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
@@ -110,18 +102,16 @@ object Notifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         fun row(e: Event) = RemoteViews(c.packageName, R.layout.notif_event).apply {
-            setTextViewText(R.id.dot, "●"); setTextColor(R.id.dot, e.color)
-            setTextViewText(R.id.line1, titleLine(e))
-            val d = if (detailed) detailLine(e) else ""
-            setTextViewText(R.id.line2, d)
-            setViewVisibility(R.id.line2, if (d.isEmpty()) View.GONE else View.VISIBLE)
+            marker(c, e, R.id.dot, R.id.bar)
+            setTextViewText(R.id.line1, titleLine(c, e))
+            extraLines(c, e, R.id.line2, R.id.line3)
         }
         val agenda = Settings.style(c) == Settings.STYLE_AGENDA
         val big = RemoteViews(c.packageName, R.layout.notif_list)
         events.forEachIndexed { i, e ->
-            big.addView(R.id.list, if (agenda) agendaRow(c, e, detailed, i == 0 || !sameDay(events[i - 1].begin, e.begin)) else row(e))
+            big.addView(R.id.list, if (agenda) agendaRow(c, e, i == 0 || !sameDay(events[i - 1].begin, e.begin)) else row(e))
         }
-        fun anyRow(e: Event) = if (agenda) agendaRow(c, e, detailed) else row(e)
+        fun anyRow(e: Event) = if (agenda) agendaRow(c, e) else row(e)
         return Notification.Builder(c, CHANNEL)
             .setSmallIcon(textIcon(iconLabel))
             .setStyle(Notification.DecoratedCustomViewStyle())
@@ -140,7 +130,7 @@ object Notifier {
     const val NOTIFICATION_ID = ID
 
     /** Slog "Agenda": majhen naslov z datumom in črto, pod njim velik naslov, čas desno. */
-    fun agendaRow(c: Context, e: Event, detailed: Boolean, showHeader: Boolean = true) =
+    fun agendaRow(c: Context, e: Event, showHeader: Boolean = true) =
         RemoteViews(c.packageName, R.layout.notif_agenda_event).apply {
             val day = java.text.SimpleDateFormat("EEEE, d. MMMM", java.util.Locale.getDefault()).format(Date(e.begin))
             val rel = when {
@@ -149,19 +139,35 @@ object Notifier {
                 else -> ""
             }
             setViewVisibility(R.id.header_row, if (showHeader) View.VISIBLE else View.GONE)
-            setTextViewText(R.id.header, (rel + day).uppercase(java.util.Locale.getDefault()))
-            val title = android.text.SpannableString(e.title)
-            if (isToday(e.begin)) title.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, title.length, 0)
-            setTextViewText(R.id.title, title)
-            setInt(R.id.bar, "setBackgroundColor", e.color)
+            setTextViewText(R.id.header, styled(c, (rel + day).uppercase(java.util.Locale.getDefault()), Settings.EL_DATE))
+            setTextViewText(R.id.title, styled(c, e.title, Settings.EL_TITLE, isToday(e.begin)))
+            marker(c, e, R.id.dot, R.id.bar)
             setInt(R.id.divider, "setBackgroundColor", 0x40808080)
             val tf = DateFormat.getTimeInstance(DateFormat.SHORT)
-            setTextViewText(R.id.time, if (e.allDay) "" else tf.format(Date(e.begin)))
+            setTextViewText(R.id.time, if (e.allDay) "" else styled(c, tf.format(Date(e.begin)), Settings.EL_TIME))
             setViewVisibility(R.id.time, if (e.allDay) View.GONE else View.VISIBLE)
-            val place = if (detailed) detailLine(e) else ""
-            setTextViewText(R.id.place, place)
-            setViewVisibility(R.id.place, if (place.isEmpty()) View.GONE else View.VISIBLE)
+            extraLines(c, e, R.id.desc, R.id.place)
         }
+
+    private fun RemoteViews.marker(c: Context, e: Event, dotId: Int, barId: Int) {
+        val bar = Settings.marker(c) == Settings.MARKER_BAR
+        setViewVisibility(dotId, if (bar) View.GONE else View.VISIBLE)
+        setViewVisibility(barId, if (bar) View.VISIBLE else View.GONE)
+        setTextColor(dotId, e.color)
+        setInt(barId, "setBackgroundColor", e.color)
+    }
+
+    private fun RemoteViews.extraLines(c: Context, e: Event, descId: Int, placeId: Int) {
+        val d = if (Settings.showDesc(c)) descLine(e) else ""
+        val p = if (Settings.showPlace(c)) detailLine(e) else ""
+        setTextViewText(descId, styled(c, d, Settings.EL_DESC)); setViewVisibility(descId, if (d.isEmpty()) View.GONE else View.VISIBLE)
+        setTextViewText(placeId, styled(c, p, Settings.EL_PLACE)); setViewVisibility(placeId, if (p.isEmpty()) View.GONE else View.VISIBLE)
+    }
+
+    /** Opis v eni vrstici brez HTML oznak in odvečnih presledkov. */
+    fun descLine(e: Event): String =
+        (e.desc ?: "").let { android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_COMPACT).toString() }
+            .replace(Regex("\\s+"), " ").trim()
 
     private fun dateText(t: Long) = java.text.SimpleDateFormat("dd.MM.yy", java.util.Locale.getDefault()).format(Date(t))
 
@@ -170,27 +176,45 @@ object Notifier {
         return tf.format(Date(e.begin)) + "–" + tf.format(Date(e.end))
     }
 
-    /** Prva vrstica: "dd.mm.yy (čas) naslov"; odebeljena le, če je datum dogodka danes. */
-    fun titleLine(e: Event): CharSequence {
-        val time = if (e.allDay) "" else " (${timeText(e)})"
-        val sp = android.text.SpannableString("${dateText(e.begin)}$time  ${e.title}")
-        if (isToday(e.begin)) sp.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, sp.length, 0)
+    /** Besedilu doda slog pisave, ki ga je uporabnik nastavil za dani element. */
+    fun styled(c: Context, text: CharSequence, el: Int, forceBold: Boolean = false): CharSequence {
+        val sp = android.text.SpannableString(text)
+        if (sp.isEmpty()) return sp
+        val f = Settings.font(c, el)
+        val n = sp.length
+        Settings.FAMILY_KEYS[f.family]?.let { sp.setSpan(android.text.style.TypefaceSpan(it), 0, n, 0) }
+        if (f.size > 0) sp.setSpan(android.text.style.AbsoluteSizeSpan(f.size, true), 0, n, 0)
+        val bold = f.bold || forceBold
+        val style = when { bold && f.italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; f.italic -> Typeface.ITALIC; else -> Typeface.NORMAL }
+        if (style != Typeface.NORMAL) sp.setSpan(android.text.style.StyleSpan(style), 0, n, 0)
         return sp
     }
 
-    /** Druga vrstica: lokacija. Prazno, če je ni. */
+    /** Prva vrstica: "dd.mm.yy (čas) naslov"; odebeljena le, če je datum dogodka danes. */
+    fun titleLine(c: Context, e: Event): CharSequence {
+        val today = isToday(e.begin)
+        val sb = android.text.SpannableStringBuilder()
+        sb.append(styled(c, dateText(e.begin), Settings.EL_DATE, today))
+        if (!e.allDay) sb.append(styled(c, " (${timeText(e)})", Settings.EL_TIME, today))
+        sb.append(styled(c, "  ", Settings.EL_TITLE, today))
+        sb.append(styled(c, e.title, Settings.EL_TITLE, today))
+        return sb
+    }
+
+    /** Lokacija. Prazno, če je ni. */
     fun detailLine(e: Event): String = e.place?.takeIf { it.isNotBlank() } ?: ""
 
     /** Besedilo za predogled v nastavitvah: vsi dogodki. */
-    fun body(events: List<Event>, detailed: Boolean): CharSequence {
+    fun body(c: Context, events: List<Event>): CharSequence {
         val sb = android.text.SpannableStringBuilder()
         events.forEachIndexed { i, e ->
             if (i > 0) sb.append("\n")
             val st = sb.length
-            sb.append("● ")
+            sb.append(if (Settings.marker(c) == Settings.MARKER_BAR) "▌" else "● ")
             sb.setSpan(android.text.style.ForegroundColorSpan(e.color), st, st + 1, 0)
-            sb.append(titleLine(e))
-            if (detailed) detailLine(e).takeIf { it.isNotEmpty() }?.let { sb.append("\n   ").append(it) }
+            sb.append(titleLine(c, e))
+            if (Settings.showDesc(c)) descLine(e).takeIf { it.isNotEmpty() }?.let { sb.append("\n   ").append(styled(c, it, Settings.EL_DESC)) }
+            if (Settings.showPlace(c)) detailLine(e).takeIf { it.isNotEmpty() }?.let { sb.append("\n   ").append(styled(c, it, Settings.EL_PLACE)) }
         }
         return sb
     }

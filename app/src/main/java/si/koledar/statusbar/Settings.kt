@@ -6,21 +6,17 @@ import android.content.Context
 object Settings {
     private fun p(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    val WINDOW_DAYS = intArrayOf(1, 3, 7, 14, 30)
-    val ICON_STYLES = listOf("Ura prvega dogodka", "Število dogodkov", "Današnji datum")
-    val ICON_HINTS = listOf("Npr. 14:30, »Zdaj« ali + za drug dan", "Koliko dogodkov je na seznamu", "Dan v mesecu")
-    const val ICON_TIME = 0
-    const val ICON_COUNT = 1
-    const val ICON_DATE = 2
 
     fun maxEvents(c: Context) = p(c).getInt("max", 3).coerceIn(1, 10)
     fun setMaxEvents(c: Context, v: Int) = p(c).edit().putInt("max", v).apply()
 
-    fun windowDays(c: Context) = p(c).getInt("days", 7)
+    fun windowDays(c: Context) = p(c).getInt("days", 7).coerceIn(1, 30)
     fun setWindowDays(c: Context, v: Int) = p(c).edit().putInt("days", v).apply()
 
-    fun iconStyle(c: Context) = p(c).getInt("icon", ICON_TIME).coerceIn(0, ICON_STYLES.size - 1)
-    fun setIconStyle(c: Context, v: Int) = p(c).edit().putInt("icon", v).apply()
+    const val MARKER_DOT = 0
+    const val MARKER_BAR = 1
+    fun marker(c: Context) = p(c).getInt("marker", MARKER_DOT).coerceIn(0, 1)
+    fun setMarker(c: Context, v: Int) = p(c).edit().putInt("marker", v).apply()
 
     val STYLES = listOf("Klasičen", "Agenda")
     val STYLE_HINTS = listOf("Ena vrstica na dogodek: datum, čas in naslov", "Datum kot naslov skupine, velik naslov in čas desno")
@@ -29,9 +25,13 @@ object Settings {
     fun style(c: Context) = p(c).getInt("style", STYLE_CLASSIC).coerceIn(0, STYLES.size - 1)
     fun setStyle(c: Context, v: Int) = p(c).edit().putInt("style", v).apply()
 
-    /** true = čas, naslov in lokacija; false = samo naslovi. */
-    fun detailed(c: Context) = p(c).getBoolean("detailed", true)
-    fun setDetailed(c: Context, v: Boolean) = p(c).edit().putBoolean("detailed", v).apply()
+    /** Lokacija v tretji vrstici (prej stikalo "detailed"). */
+    fun showPlace(c: Context) = p(c).getBoolean("place", p(c).getBoolean("detailed", true))
+    fun setShowPlace(c: Context, v: Boolean) = p(c).edit().putBoolean("place", v).apply()
+
+    /** Opis dogodka v drugi vrstici. */
+    fun showDesc(c: Context) = p(c).getBoolean("desc", false)
+    fun setShowDesc(c: Context, v: Boolean) = p(c).edit().putBoolean("desc", v).apply()
 
     /** ID-ji skritih koledarjev (novi koledarji so privzeto prikazani). */
     fun hiddenCalendars(c: Context): Set<String> = p(c).getStringSet("hidden", emptySet()) ?: emptySet()
@@ -46,6 +46,39 @@ object Settings {
     fun setCalColor(c: Context, id: Long, color: Int?) {
         val e = p(c).edit()
         if (color == null) e.remove("color_$id") else e.putInt("color_$id", color)
+        e.apply()
+    }
+
+    // --- slog pisave po elementih ---
+    const val EL_TITLE = 0
+    const val EL_DATE = 1
+    const val EL_TIME = 2
+    const val EL_DESC = 3
+    const val EL_PLACE = 4
+    val FONT_ELEMENTS = listOf("Naslov dogodka", "Datum", "Čas", "Opis", "Lokacija")
+    private val FONT_KEYS = listOf("title", "date", "time", "desc", "place")
+    val FAMILY_NAMES = listOf("Privzeta", "Sans", "Sans srednja", "Sans tanka", "Zgoščena", "Serif", "Monospace", "Rokopisna")
+    val FAMILY_KEYS = listOf(null, "sans-serif", "sans-serif-medium", "sans-serif-light", "sans-serif-condensed", "serif", "monospace", "casual")
+
+    /** family: indeks v FAMILY_*, size: 0 = privzeta velikost, sicer sp. */
+    data class Font(val family: Int, val size: Int, val bold: Boolean, val italic: Boolean)
+
+    fun font(c: Context, el: Int): Font {
+        val k = "font_${FONT_KEYS[el]}"
+        return Font(
+            p(c).getInt(k + "_family", 0).coerceIn(0, FAMILY_KEYS.size - 1),
+            p(c).getInt(k + "_size", 0).coerceIn(0, 30),
+            p(c).getBoolean(k + "_bold", false), p(c).getBoolean(k + "_italic", false)
+        )
+    }
+    fun setFont(c: Context, el: Int, f: Font) {
+        val k = "font_${FONT_KEYS[el]}"
+        p(c).edit().putInt(k + "_family", f.family).putInt(k + "_size", f.size)
+            .putBoolean(k + "_bold", f.bold).putBoolean(k + "_italic", f.italic).apply()
+    }
+    fun resetFonts(c: Context) {
+        val e = p(c).edit()
+        p(c).all.keys.filter { it.startsWith("font_") }.forEach { e.remove(it) }
         e.apply()
     }
 }

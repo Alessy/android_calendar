@@ -4,6 +4,8 @@
     android:orientation="horizontal" android:paddingTop="2dp" android:paddingBottom="2dp">
     <TextView android:id="@+id/dot" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:text="●" android:textSize="14sp" android:paddingEnd="6dp"/>
+    <FrameLayout android:id="@+id/bar" android:layout_width="4dp" android:layout_height="match_parent"
+        android:layout_marginEnd="8dp" android:visibility="gone"/>
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
         android:layout_weight="1" android:orientation="vertical">
         <TextView android:id="@+id/line1" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -12,5 +14,8 @@
         <TextView android:id="@+id/line2" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textAppearance="@android:style/TextAppearance.Material.Notification.Line2"
             android:textSize="13sp" android:maxLines="2" android:ellipsize="end"/>
+        <TextView android:id="@+id/line3" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textAppearance="@android:style/TextAppearance.Material.Notification.Line2"
+            android:textSize="13sp" android:singleLine="true" android:ellipsize="end"/>
     </LinearLayout>
 </LinearLayout>
