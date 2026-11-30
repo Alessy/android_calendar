@@ -7,6 +7,10 @@ object Settings {
     private fun p(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
 
+    /** Glavno stikalo: prikaz v statusni vrstici vklopljen/izklopljen. */
+    fun enabled(c: Context) = p(c).getBoolean("enabled", true)
+    fun setEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("enabled", v).apply()
+
     fun maxEvents(c: Context) = p(c).getInt("max", 3).coerceIn(1, 10)
     fun setMaxEvents(c: Context, v: Int) = p(c).edit().putInt("max", v).apply()
 

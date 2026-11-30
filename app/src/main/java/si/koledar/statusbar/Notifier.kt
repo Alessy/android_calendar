@@ -60,14 +60,17 @@ object Notifier {
 
     fun refresh(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
-        if (!hasCalendar(c) ||
+        if (!Settings.enabled(c) || !hasCalendar(c) ||
             c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) { c.stopService(Intent(c, NextEventsService::class.java)); nm.cancel(ID); return }
+        ) { c.stopService(Intent(c, NextEventsService::class.java)); nm.cancel(ID); if (!Settings.enabled(c)) cancelAlarm(c); return }
 
+        // Alarm za naslednje osveževanje nastavimo vedno, tudi če spodaj pride do napake,
+        // sicer se veriga osveževanja prekine in obvestilo po nekaj urah izgine.
+        scheduleAt(c, System.currentTimeMillis() + HEARTBEAT_MS)
         val events = try { query(c) } catch (e: Exception) { emptyList() }
         if (events.isEmpty()) {
             c.stopService(Intent(c, NextEventsService::class.java)); nm.cancel(ID)
-            scheduleAt(c, System.currentTimeMillis() + 6 * 3600_000L); return
+            return
         }
         if (serviceRunning) {
             nm.notify(ID, build(c, events))
@@ -78,9 +81,20 @@ object Notifier {
                 nm.notify(ID, build(c, events)) // zagon servisa iz ozadja ni dovoljen
             }
         }
-        val first = events[0]
-        val next = if (first.begin > System.currentTimeMillis()) first.begin else first.end
-        scheduleAt(c, next + 1000)
+        scheduleNext(c, events)
+    }
+
+    private const val HEARTBEAT_MS = 15 * 60_000L
+
+    /** Naslednje osveževanje: ob začetku/koncu prvega dogodka, najkasneje čez 15 min (ali opolnoči). */
+    fun scheduleNext(c: Context, events: List<Event>) {
+        val now = System.currentTimeMillis()
+        var at = now + HEARTBEAT_MS
+        events.firstOrNull()?.let {
+            val t = (if (it.begin > now) it.begin else it.end) + 1000
+            if (t > now && t < at) at = t
+        }
+        scheduleAt(c, at)
     }
 
     /** Sestavi obvestilo; kliče ga tudi servis v ospredju. */
@@ -230,6 +244,14 @@ object Notifier {
         val a = java.util.Calendar.getInstance(); val b = java.util.Calendar.getInstance().apply { timeInMillis = t }
         return a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) &&
             a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+
+    fun cancelAlarm(c: Context) {
+        val pi = PendingIntent.getBroadcast(
+            c, 1, Intent(c, RefreshReceiver::class.java).setAction("si.koledar.statusbar.REFRESH"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        c.getSystemService(AlarmManager::class.java).cancel(pi)
     }
 
     private fun scheduleAt(c: Context, at: Long) {

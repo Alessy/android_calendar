@@ -115,6 +115,21 @@ class MainActivity : Activity() {
             setOnClickListener { askPermissions() }
         })
 
+        // glavno stikalo
+        val ec = card("Prikaz v statusni vrstici", "Zaženi ali ustavi prikaz koledarja v obvestilu.")
+        ec.addView(Switch(this).apply {
+            text = "Prikaži koledar"; textSize = 16f
+            isChecked = Settings.enabled(this@MainActivity)
+            setOnCheckedChangeListener { _, v ->
+                Settings.setEnabled(this@MainActivity, v)
+                if (v) update() else {
+                    stopService(Intent(this@MainActivity, NextEventsService::class.java))
+                    getSystemService(android.app.NotificationManager::class.java).cancel(Notifier.NOTIFICATION_ID)
+                    Notifier.cancelAlarm(this@MainActivity)
+                }
+            }
+        })
+
         // predogled
         val pv = card("Predogled obvestila", "Tako bodo videti dogodki v obvestilu.")
         preview = TextView(this).apply {
