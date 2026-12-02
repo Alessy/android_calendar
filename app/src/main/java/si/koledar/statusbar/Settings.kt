@@ -65,24 +65,32 @@ object Settings {
     val FAMILY_KEYS = listOf(null, "sans-serif", "sans-serif-medium", "sans-serif-light", "sans-serif-condensed", "serif", "monospace", "casual")
 
     /** family: indeks v FAMILY_*, size: 0 = privzeta velikost, sicer sp. */
-    data class Font(val family: Int, val size: Int, val bold: Boolean, val italic: Boolean)
+    /** color: 0 = privzeta barva, sicer ARGB. */
+    data class Font(val family: Int, val size: Int, val bold: Boolean, val italic: Boolean, val color: Int = 0)
 
     fun font(c: Context, el: Int): Font {
         val k = "font_${FONT_KEYS[el]}"
         return Font(
             p(c).getInt(k + "_family", 0).coerceIn(0, FAMILY_KEYS.size - 1),
             p(c).getInt(k + "_size", 0).coerceIn(0, 30),
-            p(c).getBoolean(k + "_bold", false), p(c).getBoolean(k + "_italic", false)
+            p(c).getBoolean(k + "_bold", false), p(c).getBoolean(k + "_italic", false),
+            p(c).getInt(k + "_color", 0)
         )
     }
     fun setFont(c: Context, el: Int, f: Font) {
         val k = "font_${FONT_KEYS[el]}"
         p(c).edit().putInt(k + "_family", f.family).putInt(k + "_size", f.size)
-            .putBoolean(k + "_bold", f.bold).putBoolean(k + "_italic", f.italic).apply()
+            .putBoolean(k + "_bold", f.bold).putBoolean(k + "_italic", f.italic).putInt(k + "_color", f.color).apply()
     }
     fun resetFonts(c: Context) {
         val e = p(c).edit()
         p(c).all.keys.filter { it.startsWith("font_") }.forEach { e.remove(it) }
         e.apply()
     }
+
+    /** Barva naslova, datuma in časa današnjih dogodkov (0 = ni posebne barve). */
+    fun todayColor(c: Context) = p(c).getInt("today_color", 0)
+    fun setTodayColor(c: Context, v: Int) = p(c).edit().putInt("today_color", v).apply()
+
+    /** Največ vrstic naslova in opisa; omejuje višino enega dogodka v obvestilu. */
 }

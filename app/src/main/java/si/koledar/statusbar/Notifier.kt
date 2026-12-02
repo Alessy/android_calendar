@@ -108,9 +108,6 @@ object Notifier {
         )
         val first = events[0]
         val iconLabel = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH).toString()
-        val open = PendingIntent.getActivity(
-            c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-        )
         val del = PendingIntent.getBroadcast(
             c, 2, Intent(c, RefreshReceiver::class.java).setAction("si.koledar.statusbar.REFRESH"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -135,7 +132,6 @@ object Notifier {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setContentIntent(open)
             .setDeleteIntent(del)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
@@ -153,12 +149,12 @@ object Notifier {
                 else -> ""
             }
             setViewVisibility(R.id.header_row, if (showHeader) View.VISIBLE else View.GONE)
-            setTextViewText(R.id.header, styled(c, (rel + day).uppercase(java.util.Locale.getDefault()), Settings.EL_DATE))
-            setTextViewText(R.id.title, styled(c, e.title, Settings.EL_TITLE, isToday(e.begin)))
+            setTextViewText(R.id.header, styled(c, (rel + day).uppercase(java.util.Locale.getDefault()), Settings.EL_DATE, false, isToday(e.begin)))
+            setTextViewText(R.id.title, styled(c, e.title, Settings.EL_TITLE, isToday(e.begin), isToday(e.begin)))
             marker(c, e, R.id.dot, R.id.bar)
             setInt(R.id.divider, "setBackgroundColor", 0x40808080)
             val tf = DateFormat.getTimeInstance(DateFormat.SHORT)
-            setTextViewText(R.id.time, if (e.allDay) "" else styled(c, tf.format(Date(e.begin)), Settings.EL_TIME))
+            setTextViewText(R.id.time, if (e.allDay) "" else styled(c, tf.format(Date(e.begin)), Settings.EL_TIME, false, isToday(e.begin)))
             setViewVisibility(R.id.time, if (e.allDay) View.GONE else View.VISIBLE)
             extraLines(c, e, R.id.desc, R.id.place)
         }
@@ -191,12 +187,15 @@ object Notifier {
     }
 
     /** Besedilu doda slog pisave, ki ga je uporabnik nastavil za dani element. */
-    fun styled(c: Context, text: CharSequence, el: Int, forceBold: Boolean = false): CharSequence {
+    fun styled(c: Context, text: CharSequence, el: Int, forceBold: Boolean = false, today: Boolean = false): CharSequence {
         val sp = android.text.SpannableString(text)
         if (sp.isEmpty()) return sp
         val f = Settings.font(c, el)
         val n = sp.length
         Settings.FAMILY_KEYS[f.family]?.let { sp.setSpan(android.text.style.TypefaceSpan(it), 0, n, 0) }
+        val tc = if (today && el in listOf(Settings.EL_TITLE, Settings.EL_DATE, Settings.EL_TIME)) Settings.todayColor(c) else 0
+        val color = if (tc != 0) tc else f.color
+        if (color != 0) sp.setSpan(android.text.style.ForegroundColorSpan(color), 0, n, 0)
         if (f.size > 0) sp.setSpan(android.text.style.AbsoluteSizeSpan(f.size, true), 0, n, 0)
         val bold = f.bold || forceBold
         val style = when { bold && f.italic -> Typeface.BOLD_ITALIC; bold -> Typeface.BOLD; f.italic -> Typeface.ITALIC; else -> Typeface.NORMAL }
@@ -208,10 +207,10 @@ object Notifier {
     fun titleLine(c: Context, e: Event): CharSequence {
         val today = isToday(e.begin)
         val sb = android.text.SpannableStringBuilder()
-        sb.append(styled(c, dateText(e.begin), Settings.EL_DATE, today))
-        if (!e.allDay) sb.append(styled(c, " (${timeText(e)})", Settings.EL_TIME, today))
-        sb.append(styled(c, "  ", Settings.EL_TITLE, today))
-        sb.append(styled(c, e.title, Settings.EL_TITLE, today))
+        sb.append(styled(c, dateText(e.begin), Settings.EL_DATE, today, today))
+        if (!e.allDay) sb.append(styled(c, " (${timeText(e)})", Settings.EL_TIME, today, today))
+        sb.append(styled(c, "  ", Settings.EL_TITLE, today, today))
+        sb.append(styled(c, e.title, Settings.EL_TITLE, today, today))
         return sb
     }
 

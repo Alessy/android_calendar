@@ -22,14 +22,16 @@ class MainActivity : Activity() {
     private lateinit var calList: LinearLayout
 
     private val palette = listOf("#D50000", "#E67C73", "#F4511E", "#F6BF26", "#33B679", "#0B8043",
-        "#039BE5", "#3F51B5", "#7986CB", "#8E24AA", "#616161", "#795548").map { Color.parseColor(it) }
+        "#039BE5", "#3F51B5", "#7986CB", "#8E24AA", "#616161", "#795548",
+        "#000000", "#9E9E9E", "#FFFFFF", "#00ACC1").map { Color.parseColor(it) }
 
     private fun dot(color: Int, size: Int) = View(this).apply {
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color); setStroke(dp(1), Color.parseColor("#BDC1C6")) }
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     }
 
-    private fun pickColor(id: Long, default: Int) {
+    /** Izbira barve; onPick(null) pomeni "privzeta". */
+    private fun pickColorDialog(title: String, onPick: (Int?) -> Unit) {
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), 0) }
         var dlg: android.app.AlertDialog? = null
         palette.chunked(4).forEach { rowColors ->
@@ -37,15 +39,32 @@ class MainActivity : Activity() {
             rowColors.forEach { col ->
                 r.addView(dot(col, 44).apply {
                     (layoutParams as LinearLayout.LayoutParams).setMargins(dp(8), dp(8), dp(8), dp(8))
-                    setOnClickListener { Settings.setCalColor(this@MainActivity, id, col); dlg?.dismiss(); loadCalendars(); update() }
+                    setOnClickListener { dlg?.dismiss(); onPick(col) }
                 })
             }
             grid.addView(r)
         }
-        dlg = android.app.AlertDialog.Builder(this).setTitle("Barva koledarja").setView(grid)
-            .setNeutralButton("Privzeta") { _, _ -> Settings.setCalColor(this, id, null); loadCalendars(); update() }
+        dlg = android.app.AlertDialog.Builder(this).setTitle(title).setView(grid)
+            .setNeutralButton("Privzeta") { _, _ -> onPick(null) }
             .setNegativeButton("Prekliči", null).show()
     }
+
+    /** Vrstica "Barva: [krog]" za izbiro barve besedila; 0 = privzeta. */
+    private fun colorRow(label: String, current: Int, onChange: (Int) -> Unit): View {
+        val swatch = dot(if (current == 0) Color.TRANSPARENT else current, 28)
+        val name = TextView(this).apply {
+            text = label + if (current == 0) " (privzeta)" else ""; textSize = 14f
+            setTextColor(Color.parseColor("#202124"))
+        }
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(6))
+            addView(name, LinearLayout.LayoutParams(0, -2, 1f)); addView(swatch)
+            setOnClickListener { pickColorDialog(label) { onChange(it ?: 0) } }
+        }
+    }
+
+    private fun pickColor(id: Long, default: Int) =
+        pickColorDialog("Barva koledarja") { Settings.setCalColor(this, id, it); loadCalendars(); update() }
 
     private fun loadCalendars() {
         calList.removeAllViews()
@@ -226,8 +245,17 @@ class MainActivity : Activity() {
             textSize = 13f; setTextColor(Color.parseColor("#5F6368")); setPadding(0, dp(6), 0, 0)
         })
 
+        // današnji dogodek
+        val tc = card("Današnji dogodki", "Barva naslova, datuma in časa dogodkov, ki so danes. Današnji dogodki so vedno odebeljeni.")
+        val todayBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun buildToday() {
+            todayBox.removeAllViews()
+            todayBox.addView(colorRow("Barva današnjih dogodkov", Settings.todayColor(this)) { Settings.setTodayColor(this, it); buildToday(); update() })
+        }
+        buildToday(); tc.addView(todayBox)
+
         // pisava po elementih
-        val fc = card("Pisava", "Za vsak element izberi vrsto pisave, velikost in poudarek. Velikost »Privzeta« obdrži vgrajeno velikost sloga.")
+        val fc = card("Pisava", "Za vsak element izberi vrsto pisave, velikost, poudarek in barvo. Velikost »Privzeta« obdrži vgrajeno velikost sloga.")
         val fontBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun buildFonts() {
             fontBox.removeAllViews()
@@ -271,12 +299,13 @@ class MainActivity : Activity() {
                         setOnCheckedChangeListener { _, v -> save(f.copy(italic = v)) }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                 })
+                fontBox.addView(colorRow("Barva", f.color) { c -> save(f.copy(color = c)); buildFonts() })
             }
         }
         buildFonts()
         fc.addView(fontBox)
         fc.addView(Button(this).apply {
-            text = "Ponastavi pisavo"
+            text = "Ponastavi pisavo in barve"
             setOnClickListener { Settings.resetFonts(this@MainActivity); buildFonts(); update() }
         })
 
